@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sing-Along Scroller</title>
+<meta name="claude:search" content="A chord and lyric sheet viewer for singers and guitarists. Paste a song, then the sheet follows your voice by listening to the words you sing, or auto-scrolls at a set speed. Dark stage-friendly layout sized for a phone, like an autoscroll feature in a chord app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{--bg:#000;--fg:#eceff4;--dim:#8b93a1;--chord:#ffb454;--accent:#5eead4;--bar:#14171c;--line:#262b33;--hl:#1b2a2a}
+:root.light{--bg:#fff;--fg:#14171c;--dim:#667085;--chord:#b45309;--accent:#0f766e;--bar:#f2f4f7;--line:#d0d5dd;--hl:#e6f6f3}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,system-ui,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh;padding-top:env(safe-area-inset-top)}
+button{font:inherit;color:inherit;background:var(--bar);border:1px solid var(--line);border-radius:12px;min-height:44px;min-width:44px;padding:0 14px}
+button.primary{background:var(--accent);color:#04201c;border-color:transparent;font-weight:700}
+button.on{background:#dc2626;color:#fff;border-color:transparent;font-weight:700}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#top{display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--bar);border-bottom:1px solid var(--line)}
+#title{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<div id="top">
+  <div id="title">Sing-Along Scroller</div>
+  <button id="bFit" aria-label="Fit width">Fit</button>
+  <button id="bMinus" aria-label="Smaller text">A−</button>
+  <button id="bPlus" aria-label="Larger text">A+</button>
+  <button id="bTheme" aria-label="Light or dark">◐</button>
+  <button id="bEdit">Edit</button>
+</div>
+
+<style>
+#edit{display:none;flex:1;flex-direction:column;gap:10px;padding:12px 14px;overflow:auto}
+#edit.show{display:flex}
+#edit input,#edit textarea{width:100%;font-size:16px;color:var(--fg);background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:10px;font-family:ui-monospace,Menlo,monospace}
+#edit textarea{flex:1;min-height:42vh;white-space:pre;resize:none}
+#edit p{margin:0;color:var(--dim);font-size:14px;line-height:1.4}
+.row{display:flex;gap:8px}.row>*{flex:1}
+</style>
+<section id="edit">
+  <p>Paste a chord sheet (chords above lyrics) or lyrics with tab blocks. From Ultimate Guitar: open the song, select the chords text, copy, and paste here.</p>
+  <input id="songTitle" placeholder="Song title" autocomplete="off">
+  <textarea id="songText" placeholder="Paste chords and lyrics here" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+  <div class="row"><button id="bSample">Load sample</button><button id="bShow" class="primary">Show sheet</button></div>
+</section>
+
+<style>
+#sheet{flex:1;overflow-y:auto;overflow-x:auto;position:relative;-webkit-overflow-scrolling:touch;padding:0 12px}
+#inner{position:relative;display:inline-block;min-width:100%;padding:30vh 0 55vh;font-family:ui-monospace,Menlo,"SF Mono",monospace;font-size:17px;line-height:1.45;white-space:pre}
+#inner div{padding:0 6px;border-radius:6px}
+.chords{color:var(--chord);font-weight:700}
+.sec{color:var(--accent);font-weight:700;margin-top:.9em}
+.tab{color:var(--dim)}
+.lyric{font-weight:500}
+.cur{background:var(--hl)}
+.spacer{height:.7em}
+</style>
+<main id="sheet"><div id="inner"></div></main>
+
+<style>
+#bar{background:var(--bar);border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+#heard{min-height:1.3em;font-size:14px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar .row{align-items:center}
+#bMic{flex:2;min-height:54px;font-size:18px}
+#bPlay{flex:1;min-height:54px}
+#speedWrap{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+#speed{flex:1;height:32px}
+</style>
+<div id="bar">
+  <div id="heard">Tap the mic and start singing.</div>
+  <div class="row">
+    <button id="bMic" class="primary">🎤 Follow my voice</button>
+    <button id="bPlay">▶ Scroll</button>
+  </div>
+  <div id="speedWrap"><span>Slow</span><input id="speed" type="range" min="5" max="90" value="22" aria-label="Scroll speed"><span>Fast</span></div>
+</div>
+
+<script>
+(function(){
+var $=function(id){return document.getElementById(id)};
+var sheet=$('sheet'),inner=$('inner'),heard=$('heard');
+var SAMPLE={title:'Amazing Grace (public domain sample)',text:
+"[Verse 1]\n"+
+"G         G7         C        G\nAmazing grace how sweet the sound\n"+
+"G                  Em    D\nThat saved a wretch like me\n"+
+"G         G7        C         G\nI once was lost but now am found\n"+
+"Em     D        G\nWas blind but now I see\n\n"+
+"[Verse 2]\n"+
+"G          G7         C       G\n'Twas grace that taught my heart to fear\n"+
+"G                Em     D\nAnd grace my fears relieved\n"+
+"G           G7        C        G\nHow precious did that grace appear\n"+
+"Em      D          G\nThe hour I first believed\n"};
+
+var CH=/^[A-G][#b]?(?:maj|min|m|M|dim|aug|sus|add|\+|°)?\d{0,2}(?:(?:sus|add|maj|dim|aug)?\d{0,2}|\([^)]*\))*(?:\/[A-G][#b]?)?$/;
+function isChordLine(s){var t=s.trim().split(/\s+/).filter(Boolean);if(!t.length)return false;var n=0;t.forEach(function(x){if(CH.test(x)||/^(x\d+|\||-|N\.?C\.?|\/|%)$/i.test(x))n++});return n/t.length>=0.8}
+function isTab(s){return /^\s*[A-Ga-g]?[|:]?[-0-9hpbrx\/\\~^()|\s.]{8,}$/.test(s)&&(s.match(/-/g)||[]).length>=3}
+function isSec(s){return /^\s*\[[^\]]+\]\s*$/.test(s)||/^\s*(intro|verse|chorus|pre-?chorus|bridge|outro|solo|interlude)\b[^a-z]{0,12}\d*\s*:?\s*$/i.test(s)}
+
+var STOP=new Set(['the','a','an','and','i','you','to','of','in','it','is','my','me','that','on','oh','yeah','we','be','so','but']);
+function norm(s){return s.toLowerCase().replace(/[’‘]/g,"'").replace(/[^a-z0-9' ]+/g,' ').split(/\s+/).filter(Boolean)}
+function content(w){var c=w.filter(function(x){return !STOP.has(x)});return c.length?c:w}
+
+var L=[],cur=-1,miss=0;
+
+function render(text){
+  inner.innerHTML='';L=[];cur=-1;miss=0;
+  text=text.replace(/\[\/?(ch|tab)\]/gi,'').replace(/\r/g,'');
+  var prevChords=null;
+  text.split('\n').forEach(function(line){
+    var d=document.createElement('div');
+    if(!line.trim()){d.className='spacer';prevChords=null}
+    else if(isSec(line)){d.className='sec';d.textContent=line.trim();prevChords=null}
+    else if(isTab(line)){d.className='tab';d.textContent=line;prevChords=null}
+    else if(isChordLine(line)){d.className='chords';d.textContent=line;prevChords=d}
+    else{d.className='lyric';d.textContent=line;
+      var w=content(norm(line));
+      if(w.length){var o={el:d,ch:prevChords,words:new Set(w),n:L.length};d.addEventListener('click',function(){goTo(o.n,true)});L.push(o)}
+      prevChords=null}
+    inner.appendChild(d);
+  });
+}
+
+function goTo(i,instant){
+  if(i<0||i>=L.length)return;
+  if(cur>=0&&L[cur]){L[cur].el.classList.remove('cur');if(L[cur].ch)L[cur].ch.classList.remove('cur')}
+  cur=i;var o=L[i];o.el.classList.add('cur');if(o.ch)o.ch.classList.add('cur');
+  var t=(o.ch||o.el).offsetTop-sheet.clientHeight*0.28;
+  sheet.scrollTo({top:Math.max(0,t),behavior:instant?'auto':'smooth'});
+}
+
+function process(text){
+  var tail=content(norm(text).slice(-8)).slice(-6);
+  if(!tail.length)return;
+  heard.textContent='Heard: '+tail.join(' ');
+  var uniq=tail.filter(function(w,i){return tail.indexOf(w)===i});
+  function search(lo,hi,minM){
+    var best=-1,bs=0;
+    for(var i=Math.max(0,lo);i<=Math.min(L.length-1,hi);i++){
+      var s=L[i].words,m=0;uniq.forEach(function(w){if(s.has(w))m++});
+      var need=Math.min(minM,s.size),sc=m/Math.min(uniq.length,s.size);
+      if(m>=need&&sc>=0.6){var v=m*sc+(i>=cur?0.01:0);if(v>bs){bs=v;best=i}}
+    }
+    return best;
+  }
+  var b=search(cur-2,cur+10,2);
+  if(b<0&&++miss>=4)b=search(0,L.length-1,3);
+  if(b>=0){miss=0;if(b!==cur)goTo(b)}
+}
+
+/* voice */
+var listening=false,want=false,rec=null,dict=null,buf='';
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+try{if(window.claude&&claude.use)claude.use('dictation').then(function(d){dict=d}).catch(function(){})}catch(e){}
+function setMic(on){listening=on;var b=$('bMic');b.className=on?'on':'primary';b.textContent=on?'■ Stop listening':'🎤 Follow my voice'}
+function wakeLock(){try{if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(function(){})}catch(e){}}
+
+function startWeb(){
+  rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=true;
+  rec.onresult=function(e){var t='';for(var i=0;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';process(t)};
+  rec.onerror=function(e){
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;setMic(false);
+      heard.textContent='Mic blocked. Allow microphone and Siri and Dictation, or open this page directly in Safari.'}
+  };
+  rec.onend=function(){if(want)setTimeout(function(){try{startWeb()}catch(e){}},200);else setMic(false)};
+  try{rec.start();setMic(true);heard.textContent='Listening…'}catch(e){heard.textContent='Could not start the mic.'}
+}
+function startDict(){
+  buf='';
+  dict.onFinal(function(r){buf+=' '+r.text;process(buf)});
+  dict.onPartial(function(r){process(buf+' '+r.text)});
+  dict.onState(function(s){if(s.state==='idle'){if(want){dict.start().catch(function(){})}else setMic(false)}});
+  dict.start().then(function(){setMic(true);heard.textContent='Listening…'}).catch(function(e){want=false;setMic(false);heard.textContent='Mic not allowed.'});
+}
+$('bMic').addEventListener('click',function(){
+  if(listening||want){want=false;try{if(rec)rec.stop()}catch(e){}try{if(dict)dict.stop()}catch(e){}setMic(false);return}
+  want=true;wakeLock();
+  if(dict)startDict();
+  else if(SR)startWeb();
+  else{want=false;heard.textContent='Voice recognition is not available here. Use Scroll instead.'}
+});
+
+/* timed scroll fallback */
+var playing=false,last=0,acc=0;
+function tick(ts){
+  if(!playing)return;
+  if(last){acc+=($('speed').value*(ts-last))/1000;var s=Math.floor(acc);if(s){sheet.scrollTop+=s;acc-=s}}
+  last=ts;requestAnimationFrame(tick);
+}
+$('bPlay').addEventListener('click',function(){
+  playing=!playing;$('bPlay').textContent=playing?'❚❚ Pause':'▶ Scroll';
+  if(playing){wakeLock();last=0;acc=0;requestAnimationFrame(tick)}
+});
+sheet.addEventListener('touchstart',function(){if(playing){playing=false;$('bPlay').textContent='▶ Scroll'}},{passive:true});
+
+/* text size */
+var fs=17;
+function setFs(n){fs=Math.max(11,Math.min(34,n));inner.style.fontSize=fs+'px'}
+$('bPlus').onclick=function(){setFs(fs+1)};
+$('bMinus').onclick=function(){setFs(fs-1)};
+function fit(){inner.style.fontSize='16px';var w=inner.scrollWidth-0,avail=sheet.clientWidth-24;setFs(Math.round(16*avail/Math.max(w,1)));}
+$('bFit').onclick=fit;
+$('bTheme').onclick=function(){document.documentElement.classList.toggle('light');try{localStorage.setItem('cs_theme',document.documentElement.classList.contains('light')?'l':'d')}catch(e){}};
+
+/* edit / save */
+function save(){try{localStorage.setItem('cs_song',JSON.stringify({t:$('songTitle').value,x:$('songText').value}))}catch(e){}}
+function show(){
+  save();$('title').textContent=$('songTitle').value||'Untitled';
+  $('edit').classList.remove('show');sheet.style.display='';$('bar').style.display='';$('bEdit').textContent='Edit';
+  render($('songText').value);fit();sheet.scrollTop=0;
+}
+$('bShow').onclick=show;
+$('bEdit').onclick=function(){
+  var e=$('edit');
+  if(e.classList.contains('show'))show();
+  else{e.classList.add('show');sheet.style.display='none';$('bar').style.display='none';$('bEdit').textContent='Done'}
+};
+$('bSample').onclick=function(){$('songTitle').value=SAMPLE.title;$('songText').value=SAMPLE.text};
+$('title').parentNode.id='top';
+try{var s=JSON.parse(localStorage.getItem('cs_song')||'null');if(s){$('songTitle').value=s.t||'';$('songText').value=s.x||''}
+  if(localStorage.getItem('cs_theme')==='l')document.documentElement.classList.add('light')}catch(e){}
+if(!$('songText').value){$('songTitle').value=SAMPLE.title;$('songText').value=SAMPLE.text}
+show();
+window.addEventListener('resize',function(){});
+})();
+</script>
+</body>
+</html>
